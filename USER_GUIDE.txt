@@ -38,9 +38,12 @@ The screen will show a success message and automatically return to the Sign-In v
 📊 3. Navigating the Dashboard
 Once logged in, you will land on the Business Dashboard:
 
-Sales Revenue (Today): Shows total revenue generated from bills created today, alongside the count of active transactions.
-Total Products: Displays the size of your active store catalog.
-Low Stock Warnings: Glows amber and displays the count of products whose stock is under 10 units.
+Metric Cards:
+- Sales Revenue (Today): Shows total revenue generated from bills created today, alongside the count of active transactions.
+- Total Products: Displays the size of your active store catalog, with a sub-text showing how many of 4 categories have products.
+- Low Stock Warnings: Glows amber and displays the count of products whose stock is under 10 units.
+- Total Profit: Shows the day's estimated profit (calculated from selling price minus purchase price across all items sold). The sub-text displays the average profit margin percentage.
+
 Alarm Center: At the bottom, a real-time table lists exactly which items are running low or out-of-stock so you can re-order.
 Category Tiles: Clicking any category tile (Electrical, Plumbing, Paint, or Hardware) jumps directly to that category's inventory sheet.
 ------------------------------------------------------------------------------
@@ -72,24 +75,68 @@ Import CSV: Click "Import CSV" and select a formatted .csv file to bulk-import i
 
 The Billing Counter is where you ring up customer purchases:
 
-[Customer Info] ➔ [Add Product Items] ➔ [Toggle GST (Optional)] ➔ [Collect Cash] ➔ [Print/PDF]
+[Customer Info] ➔ [Add Product Items] ➔ [Toggle GST (Optional)] ➔ [Collect Cash] ➔ [Complete Sale / Print / PDF]
+
 Steps to Generate a Bill:
-Enter Customer Details: Fill in the Customer's Name, Phone Number, and Invoice Date (defaults to today).
-Add Items:
-Click inside the Product Name box on a row.
-Type the name or SKU of the product. An autocomplete dropdown will display matching inventory items with their current stock levels.
-Click the correct item. The system auto-fills the SKU, Selling Price (Rate), and GST %.
-Set Quantities:
-Enter the sold quantity in the Qty box.
-The row total and tax values calculate in real-time.
-If the quantity exceeds available inventory stock, the system will prompt a warning but still allow sale.
-Click the "Add Row" button to append more products.
-GST Tax Switch:
-If the customer wants a GST bill, keep "Enable GST Billing" toggled ON (shows CGST/SGST summary breakdown).
-If it is a retail non-GST sale, toggle it OFF. All GST columns hide, and the Grand Total matches the basic subtotal.
-Collect Cash & Calculate Change:
-Enter the cash handed over by the customer in Cash Received.
-The Balance / Change box displays the exact amount to return.
+1. Enter Customer Details: Fill in the Customer's Name, Phone Number, and Invoice Date (defaults to today).
+   If the phone number matches a saved customer, the name auto-fills from your customer directory.
+
+2. Add Items:
+   Click inside the Product Name box on a row.
+   Type the name or SKU of the product. An autocomplete dropdown will display matching inventory items with their current stock levels.
+   Click the correct item. The system auto-fills the SKU, Selling Price (Rate), and GST %.
+   Alternatively, click the search icon in the product cell to open the Quick Product Search modal.
+
+3. Set Quantities:
+   Enter the sold quantity in the Qty box.
+   The row total and tax values calculate in real-time.
+   If the quantity exceeds available inventory stock, the system will prompt a warning but still allow sale.
+   Click the "Add Row" button to append more products.
+
+4. GST Tax Switch:
+   If the customer wants a GST bill, keep "Enable GST Billing" toggled ON (shows CGST/SGST summary breakdown).
+   If it is a retail non-GST sale, toggle it OFF. All GST columns hide, and the Grand Total matches the basic subtotal.
+
+5. Collect Cash & Calculate Change:
+   Enter the cash handed over by the customer in Cash Received.
+   The Balance / Change box displays the exact amount to return.
+   When cash covers the total, a green "Payment Complete" indicator appears.
+
+6. Finalize the Bill with one of these options:
+   - Complete Sale: Saves the transaction and updates inventory stock (no printout).
+   - Print: Opens the print preview for a clean receipt format.
+   - PDF: Downloads a PDF receipt file to your computer.
+
+Category Filter Bar:
+Above the billing grid, use the category filter buttons (All, Electrical, Plumbing, Paint, Hardware) to narrow down product autocomplete suggestions.
+
+Quick Sale (F5):
+Press F5 or click the "Quick Sale" button to open a streamlined checkout modal.
+Search products by name/SKU, add them to a cart with quantities, see the running total, and complete the sale with or without printing.
+
+Blank Bill (Print — F6):
+Press F6 or click the "Blank Bill" button to open a popup with a blank invoice template.
+The template includes the store header (MAHI TRADERS with phone/address), empty customer fields (Invoice ID, Date, Time, Name, Phone — all with underscores for manual fill-in), 8 empty line-item rows, Terms & Conditions, and an Authorized Signatory area.
+The popup automatically triggers the print dialog — ideal for offline or handwritten billing when the system isn't available.
+
+Blank Bill (PDF):
+Click the "Blank PDF" button to download a professional PDF version of the same blank template.
+The PDF includes the store header, empty customer fields, 8 blank rows with generous spacing for handwriting, subtotal/grand total placeholders, Terms & Conditions, and signature area.
+Useful for printing blank bills in advance or sending templates to another location.
+
+Bill History Panel:
+Below the billing form, the "All Bills" panel shows all previous transactions in a sortable table.
+Click any column header (Invoice ID, Date, Customer, Subtotal, GST, Grand Total, Profit) to sort ascending/descending.
+Cells for Invoice ID, Date, Customer, Phone, Subtotal, GST, and Grand Total are editable — click and type to correct mistakes.
+Use the search box to filter by invoice ID, customer name, or phone number.
+Click the Print/PDF icons on any row to reprint or re-download that invoice.
+Click the panel header or the chevron button to collapse/expand the history.
+
+Keyboard Shortcuts (on billing screen):
+- F3: Open Quick Product Search modal
+- F5: Open Quick Sale modal
+- F6: Open Blank Bill print popup for offline handwritten billing
+- Esc: Close any open modal
 ------------------------------------------------------------------------------
 🖨️ 6. Printing Receipts & Downloading PDFs
 Once items are entered, use the bottom buttons to finalize:
@@ -100,29 +147,94 @@ The print preview window opens.
 The receipt stylesheet automatically hides all sidebars, buttons, and dashboards, formatting a clean receipt containing store details, invoice metadata, customer phone, lines table, and tax totals.
 Choose your printer and click Print.
 The system deducts the items from your inventory database, logs the invoice history, and resets the billing counter for the next customer.
+
 Option B: Download PDF Bill
 Click "Save as PDF".
 A PDF document (e.g., INV-12345_MAHI_TRADERS_Receipt.pdf) downloads to your machine containing a header invoice receipt.
 Saves the transaction and updates inventory stocks.
+
+Offline / Blank Billing:
+For handwritten billing when the system or printer is unavailable, use the tools in the billing header:
+- Blank Bill (F6): Opens a popup with a blank invoice template ready for manual handwriting — prints directly.
+- Blank PDF: Downloads a PDF of the same blank template, which can be printed later and filled by hand.
 ------------------------------------------------------------------------------
 📖 7. Checking Invoice Transaction Logs
 To review past transactions:
 
 Click "Invoice Logs" in the sidebar.
-Review all past transactions: Date, Customer, Phone, Subtotal, GST, and Grand Total.
+A table lists all past transactions with columns: Invoice ID, Date, Customer Name, Phone, Subtotal, GST Amount, Grand Total, Profit, and Actions.
+
+Profit Column: Shows the estimated profit for each invoice, calculated as (selling price - purchase price) × quantity for each item. Helps track margin performance.
+
 Search Invoices: Use the search box to filter records by Customer Name, Phone, or Invoice ID (e.g., INV-10293).
-Reprint: Click the Print Icon on any historical row to re-open the print layout and print another copy of that specific bill.
+Filter by Date: Use the From/To date pickers to narrow results to a specific date range. Click Clear to reset.
+
+Actions per invoice:
+- View: Opens a read-only modal with full line-item details, totals, and Print/PDF buttons.
+- Print: Re-open the print layout to reprint that specific bill.
+- PDF: Download a PDF copy of that invoice.
+- Edit: Load the invoice back into the billing counter for modifications.
+- Delete: Permanently remove the invoice (requires confirmation).
+
+Export: Click "Export CSV" to download all visible invoices as a spreadsheet.
 ------------------------------------------------------------------------------
-⚙️ 8. Database Maintenance & Backups
+👤 8. Managing Customers
+
+The Customer Directory lets you store and manage regular customer information.
+
+Adding a Customer:
+1. Click "Customers" in the sidebar.
+2. Fill in the form fields: Customer Name, Phone Number, Email, Address.
+3. Click "Add Customer" to save.
+4. The customer appears in the table below.
+
+Editing a Customer:
+1. Click the pencil icon on any customer row.
+2. The form populates with that customer's details.
+3. Modify the fields and click "Update Customer".
+4. Click "Cancel" to discard changes.
+
+Deleting a Customer:
+1. Click the red trash icon on any customer row.
+2. Confirm deletion in the dialog.
+
+Search: Use the customer search box to quickly filter by name or phone.
+
+Phone Auto-Lookup in Billing:
+When creating a bill, entering a customer's phone number in the billing form will auto-fill their name if they exist in the directory.
+------------------------------------------------------------------------------
+⚡ 9. Quick Sale Modal
+
+The Quick Sale feature is designed for fast checkout without leaving the billing counter.
+
+Opening Quick Sale:
+- Press the F5 key on the billing screen, or
+- Click the "Quick Sale" button in the billing header.
+
+How it works:
+1. Search for products by name, SKU, or category in the search bar at the top.
+2. Click a product from the results to add it to the cart below.
+3. Adjust quantities in the cart as needed (qty of 0 removes the item).
+4. The running total updates automatically.
+5. Enter cash received to see the change amount.
+6. Click "Complete Sale" to save without printing, or "Complete & Print" to save and print.
+
+The modal closes automatically after a successful sale, and the billing counter resets for the next transaction.
+------------------------------------------------------------------------------
+⚙️ 10. Database Maintenance & Backups
 
 Your data is stored locally on this computer. To manage backups:
 
 Export JSON Backup: In Backup / Restore, click the primary button to download a complete backup file containing all products, users, 
-and invoice histories. Save this file to a USB drive or cloud drive weekly. Restore JSON Backup: Click "Restore JSON Backup",
+and invoice histories. Save this file to a USB drive or cloud drive weekly.
+
+Restore JSON Backup: Click "Restore JSON Backup",
 choose your saved backup file, and confirm. This restores all inventory items and transactions (Warning: overwrites current data).
+Profit calculations automatically refresh after restore since purchase prices are reloaded.
+
 Reset Database: Click "Wipe Complete Database" inside the red-bordered box to completely reset the system to factory settings.
 ------------------------------------------------------------------------------
-🌙 9. Dark Mode Toggle
+🌙 11. Dark Mode Toggle
 
 The app includes a dark mode theme to reduce eye strain, especially during evening or low-light use.
 

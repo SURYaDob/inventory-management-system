@@ -317,6 +317,28 @@ class DBManager {
             }
         });
     }
+    getNextInvoiceNumber() {
+        return new Promise(async (resolve, reject) => {
+            try {
+                const invoices = await this.getAllInvoices();
+                let maxNum = 0;
+                for (const inv of invoices) {
+                    if (inv.invoiceId && inv.invoiceId.startsWith("INV-")) {
+                        const num = parseInt(inv.invoiceId.replace("INV-", ""), 10);
+                        if (!isNaN(num) && num > maxNum) {
+                            maxNum = num;
+                        }
+                    }
+                }
+                const nextNum = maxNum + 1;
+                resolve("INV-" + String(nextNum).padStart(5, "0"));
+            } catch (err) {
+                reject(err);
+            }
+        });
+    }
+
+
 
     // --- Seed Demo Data ---
     seedDemoCustomers() {
@@ -609,7 +631,10 @@ const DOM = {
     statRevenue: document.getElementById("stat-revenue"),
     statSalesCount: document.getElementById("stat-sales-count"),
     statProducts: document.getElementById("stat-products"),
+    statProductsSub: document.getElementById("stat-products-sub"),
     statLowStock: document.getElementById("stat-low-stock"),
+    statProfit: document.getElementById("stat-profit"),
+    statMargin: document.getElementById("stat-margin"),
     badgeElectrical: document.getElementById("badge-electrical"),
     badgePlumbing: document.getElementById("badge-plumbing"),
     badgePaint: document.getElementById("badge-paint"),
@@ -665,6 +690,8 @@ const DOM = {
     modalCloseBtn: document.getElementById("modal-close-btn"),
     btnProductSearch: document.getElementById("btn-product-search"),
     btnQuickSale: document.getElementById("btn-quick-sale"),
+    btnBlankBill: document.getElementById("btn-blank-bill"),
+    btnBlankPdf: document.getElementById("btn-blank-pdf"),
     
     // Invoice View Modal
     invoiceViewModal: document.getElementById("invoice-view-modal"),
@@ -950,6 +977,40 @@ function checkAuth() {
     }
 }
 
+// ================= PROFIT CALCULATION HELPERS =================
+// Build a Map of productId -> purchasePrice for quick lookups
+let _productsProfitMap = null;
+
+async function ensureProductsProfitMap() {
+    if (!_productsProfitMap) {
+        const allProds = await db.getAllProducts();
+        _productsProfitMap = new Map();
+        for (const p of allProds) {
+            _productsProfitMap.set(p.id, p.purchasePrice || 0);
+        }
+    }
+    return _productsProfitMap;
+}
+
+function invalidateProfitMap() {
+    _productsProfitMap = null;
+}
+
+function computeInvoiceProfit(invoice, productsMap) {
+    let profit = 0;
+    const items = invoice.items || [];
+    for (const item of items) {
+        const qty = item.qty || 0;
+        const rate = item.rate || 0;
+        let purchasePrice = 0;
+        if (item.productId && productsMap.has(item.productId)) {
+            purchasePrice = productsMap.get(item.productId);
+        }
+        profit += (rate - purchasePrice) * qty;
+    }
+    return profit;
+}
+
 // ================= DASHBOARD CONTROLLER =================
 async function loadDashboardStats() {
     try {
@@ -978,7 +1039,53 @@ async function loadDashboardStats() {
         DOM.badgePaint.textContent = `${counts.paint} items`;
         DOM.badgeHardware.textContent = `${counts.hardware} items`;
         
+        // Update products sub-text with active category count
+        const activeCategories = Object.values(counts).filter(c => c > 0).length;
+        if (DOM.statProductsSub) {
+            DOM.statProductsSub.textContent = activeCategories === 4
+                ? "Across 4 categories"
+                : `Active in ${activeCategories} of 4 categories`;
+        }
+        
         DOM.statLowStock.textContent = lowStockCount;
+
+        // Compute revenue generated today
+        const todayStr = new Date().toISOString().split("T")[0];
+        let todayRevenue = 0;
+        let todaySalesCount = 0;
+
+        allInvs.forEach(inv => {
+            if (inv.date === todayStr) {
+                todayRevenue += inv.total;
+                todaySalesCount++;
+            }
+        });
+
+        // Compute profit metrics across all invoices
+        let totalProfit = 0;
+        let todayProfit = 0;
+        let profitInvoiceCount = 0;
+        try {
+            await ensureProductsProfitMap();
+            for (const inv of allInvs) {
+                const profit = computeInvoiceProfit(inv, _productsProfitMap);
+                totalProfit += profit;
+                if (profit !== 0) profitInvoiceCount++;
+                if (inv.date === todayStr) {
+                    todayProfit += profit;
+                }
+            }
+        } catch (e) {
+            console.error("Error computing profit:", e);
+        }
+
+        const avgMargin = todayRevenue > 0 ? (todayProfit / todayRevenue) * 100 : 0;
+        if (DOM.statProfit) {
+            DOM.statProfit.textContent = `₹${todayProfit.toFixed(2)}`;
+        }
+        if (DOM.statMargin) {
+            DOM.statMargin.textContent = `Today profit | Avg margin: ${avgMargin.toFixed(1)}%`;
+        }
 
         // Render low stock warning table
         DOM.lowStockTableBody.innerHTML = "";
@@ -999,18 +1106,6 @@ async function loadDashboardStats() {
                 DOM.lowStockTableBody.appendChild(tr);
             });
         }
-
-        // Compute revenue generated today
-        const todayStr = new Date().toISOString().split("T")[0];
-        let todayRevenue = 0;
-        let todaySalesCount = 0;
-
-        allInvs.forEach(inv => {
-            if (inv.date === todayStr) {
-                todayRevenue += inv.total;
-                todaySalesCount++;
-            }
-        });
 
         DOM.statRevenue.textContent = `₹${todayRevenue.toFixed(2)}`;
         DOM.statSalesCount.textContent = `${todaySalesCount} bill(s) generated today`;
@@ -1085,6 +1180,7 @@ function renderInventoryRows() {
 
             db.saveProduct(item).then((savedId) => {
                 if (!item.id) item.id = savedId;
+                invalidateProfitMap();
                 loadDashboardStats(); // Refresh dashboard counters in background
             }).catch(err => {
                 console.error("Auto save failed:", err);
@@ -1101,18 +1197,24 @@ function renderInventoryRows() {
         });
 
         // Delete Row trigger
-        tr.querySelector(".btn-delete-row").addEventListener("click", async (e) => {
-            const indexToDelete = e.currentTarget.getAttribute("data-index");
-            const prod = AppState.loadedProducts[indexToDelete];
-            if (confirm(`Are you sure you want to delete "${prod.name || 'this item'}"?`)) {
-                if (prod.id) {
-                    await db.deleteProduct(prod.id);
+        const btnDeleteRow = tr.querySelector(".btn-delete-row");
+        if (btnDeleteRow) {
+            btnDeleteRow.addEventListener("click", async (e) => {
+                const indexToDelete = e.currentTarget.getAttribute("data-index");
+                const prod = AppState.loadedProducts[indexToDelete];
+                if (confirm(`Are you sure you want to delete "${prod.name || 'this item'}"?`)) {
+                    if (prod.id) {
+                        await db.deleteProduct(prod.id);
+                    }
+                    AppState.loadedProducts.splice(indexToDelete, 1);
+                    invalidateProfitMap();
+                    renderInventoryRows();
+                    loadDashboardStats(); // Refresh badges
                 }
-                AppState.loadedProducts.splice(indexToDelete, 1);
-                renderInventoryRows();
-                loadDashboardStats(); // Refresh badges
-            }
-        });
+            });
+        } else {
+            console.warn("Missing .btn-delete-row element in inventory row");
+        }
 
         tbody.appendChild(tr);
     });
@@ -1216,6 +1318,7 @@ DOM.csvFileInput.addEventListener("change", (e) => {
 
         alert(`Successfully imported ${importCount} products into this category!`);
         DOM.csvFileInput.value = "";
+        invalidateProfitMap();
         loadInventoryGrid();
         loadDashboardStats();
     };
@@ -1260,7 +1363,7 @@ async function initializeBillingCounter() {
             const allInv = await db.getAllInvoices();
             AppState.allInvoices = allInv.reverse();
         } catch (e) {}
-        loadRecentBillingHistory();
+        await loadRecentBillingHistory();
         
     } catch (err) {
         console.error("Error loading billing setup:", err);
@@ -1624,22 +1727,32 @@ function renderBillingRows() {
         });
 
         // Delete Row event
-        tr.querySelector(".btn-delete-billing-row").addEventListener("click", () => {
-            AppState.billingItems = AppState.billingItems.filter(b => b.id !== item.id);
-            if (AppState.billingItems.length === 0) {
-                addBlankBillingRow();
-            } else {
-                renderBillingRows();
-                recalculateBillTotals();
-            }
-        });
+        const btnDeleteBillingRow = tr.querySelector(".btn-delete-billing-row");
+        if (btnDeleteBillingRow) {
+            btnDeleteBillingRow.addEventListener("click", () => {
+                AppState.billingItems = AppState.billingItems.filter(b => b.id !== item.id);
+                if (AppState.billingItems.length === 0) {
+                    addBlankBillingRow();
+                } else {
+                    renderBillingRows();
+                    recalculateBillTotals();
+                }
+            });
+        } else {
+            console.warn("Missing .btn-delete-billing-row element in billing row");
+        }
 
         // Product Search button in row — opens the product search modal targeting this row
-        tr.querySelector(".btn-search-product-row").addEventListener("click", (e) => {
-            e.preventDefault();
-            trackBillingRowFocus(item.id);
-            openProductSearchModal();
-        });
+        const btnSearchProductRow = tr.querySelector(".btn-search-product-row");
+        if (btnSearchProductRow) {
+            btnSearchProductRow.addEventListener("click", (e) => {
+                e.preventDefault();
+                trackBillingRowFocus(item.id);
+                openProductSearchModal();
+            });
+        } else {
+            console.warn("Missing .btn-search-product-row element in billing row");
+        }
 
         tbody.appendChild(tr);
     });
@@ -1960,6 +2073,139 @@ DOM.modalSearchInput.addEventListener("keydown", (e) => {
     }
 });
 
+// ================= BLANK BILL PRINT (Offline Handwritten Billing) =================
+function printBlankBill() {
+    const printContents = document.getElementById("blank-bill-wrapper").innerHTML;
+    const printWindow = window.open("", "_blank");
+    if (printWindow) {
+        printWindow.document.write(`<!DOCTYPE html>
+<html><head><title>MAHI TRADERS</title>
+<style>
+body { font-family: Arial, sans-serif; font-size: 12px; color: #000; margin: 0; padding: 20px; }
+.print-invoice-container { max-width: 800px; margin: 0 auto; }
+.print-header { text-align: center; margin-bottom: 20px; border-bottom: 2px solid #000; padding-bottom: 10px; }
+.print-store-name { font-size: 22px; font-weight: bold; letter-spacing: 1px; }
+.print-store-details { font-size: 11px; margin-top: 2px; }
+.print-store-sub { font-size: 10px; color: #444; margin-top: 2px; }
+.print-invoice-meta { display: flex; justify-content: space-between; margin-bottom: 20px; font-size: 11px; }
+.print-invoice-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+.print-invoice-table th, .print-invoice-table td { border: 1px solid #777; padding: 6px 8px; text-align: left; }
+.print-invoice-table th { background-color: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-weight: bold; }
+.print-summary { display: flex; justify-content: space-between; margin-top: 15px; }
+.print-summary-col { width: 48%; }
+.print-terms { font-size: 9px; color: #555; line-height: 1.4; }
+.print-totals { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.print-total-row { display: flex; width: 100%; max-width: 220px; justify-content: space-between; font-size: 11px; }
+.print-grand-total { font-size: 14px; font-weight: bold; border-top: 1px solid #000; border-bottom: 2px double #000; padding: 4px 0; margin-top: 4px; }
+.print-footer { display: flex; justify-content: space-between; margin-top: 50px; font-size: 10px; }
+@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+</style></head><body>
+<div class="print-invoice-container">${printContents}</div>
+<script>window.print(); window.close();<\/script></body></html>`);
+        printWindow.document.close();
+    } else {
+        alert("Please allow pop-ups to print blank bills.");
+    }
+}
+
+DOM.btnBlankBill.addEventListener("click", printBlankBill);
+
+// ================= BLANK BILL PDF DOWNLOAD =================
+function downloadBlankBillPDF() {
+    // Check jsPDF availability
+    if (typeof window.jspdf === "undefined") {
+        alert("PDF library not loaded. Please check your internet connection and try again.");
+        return;
+    }
+
+    try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+
+        // Title Header
+        doc.setFont("Helvetica", "bold");
+        doc.setFontSize(22);
+        doc.text("MAHI TRADERS", 14, 20);
+
+        doc.setFont("Helvetica", "normal");
+        doc.setFontSize(10);
+        doc.text("Electrical, Plumbing, Paint & General Hardware", 14, 25);
+        doc.text("Ph: 7719010079 / 9370649643", 14, 29);
+        doc.text("Hill Top Colony, 8th Mile, Amravati Road, Nagpur-440023", 14, 33);
+
+        doc.setLineWidth(0.5);
+        doc.line(14, 36, 196, 36);
+
+        // Empty customer fields
+        doc.setFont("Helvetica", "bold");
+        doc.text("Invoice Details:", 14, 42);
+        doc.setFont("Helvetica", "normal");
+        doc.text("Invoice ID: _______________", 14, 48);
+        doc.text("Date: _____________________", 14, 54);
+        doc.text("Time: _____________________", 14, 60);
+
+        doc.setFont("Helvetica", "bold");
+        doc.text("Customer Info:", 120, 42);
+        doc.setFont("Helvetica", "normal");
+        doc.text("Name: _____________________", 120, 48);
+        doc.text("Phone: ____________________", 120, 54);
+
+        // Blank table with 8 empty rows
+        const headers = [["#", "Product Description", "Rate (Rs)", "Qty", "Total (Rs)"]];
+        const rows = [];
+        for (let i = 0; i < 8; i++) {
+            rows.push(["", "", "", "", ""]);
+        }
+
+        doc.autoTable({
+            startY: 68,
+            head: headers,
+            body: rows,
+            theme: "grid",
+            headStyles: { fillColor: [79, 70, 229] },
+            columnStyles: {
+                0: { halign: "center", width: 10 },
+                1: { halign: "left" },
+                2: { halign: "right" },
+                3: { halign: "center" },
+                4: { halign: "right" }
+            },
+            styles: { cellPadding: 3, fontSize: 10 },
+            bodyStyles: { minCellHeight: 27 }
+        });
+
+        // Totals section
+        const finalY = doc.previousAutoTable.finalY + 15;
+
+        doc.setFont("Helvetica", "normal");
+        doc.text("Subtotal: _______________", 140, finalY, { align: "left" });
+        doc.text("Grand Total: _______________", 140, finalY + 8, { align: "left" });
+
+        // Terms & Conditions
+        doc.setFont("Helvetica", "bold");
+        doc.setFontSize(9);
+        doc.text("Terms & Conditions:", 14, finalY + 30);
+        doc.setFont("Helvetica", "normal");
+        doc.text("1. Goods once sold will not be taken back.", 14, finalY + 36);
+        doc.text("2. Subject to local jurisdiction.", 14, finalY + 42);
+        doc.text("Thank you for your business!", 14, finalY + 50);
+
+        // Signature
+        doc.setFont("Helvetica", "normal");
+        doc.setFontSize(10);
+        doc.text("Authorized Signatory: _____________________", 120, finalY + 50);
+
+        // Download PDF
+        doc.save("MAHI_TRADERS_Blank_Invoice.pdf");
+
+    } catch (err) {
+        console.error("Blank PDF generation error:", err);
+        alert("Error generating blank PDF. Please try printing instead.");
+    }
+}
+
+DOM.btnBlankPdf.addEventListener("click", downloadBlankBillPDF);
+
 // ================= INVOICE VIEW MODAL =================
 // Track the invoice being viewed (for Print/PDF action buttons)
 let _viewInvoiceData = null;
@@ -2072,7 +2318,7 @@ document.addEventListener("keydown", (e) => {
 
 
 // ================= BILLING SCREEN RECENT TRANSACTIONS =================
-function loadRecentBillingHistory() {
+async function loadRecentBillingHistory() {
     const recentBody = document.getElementById("billing-recent-body-rows");
     const recentTable = document.getElementById("billing-recent-table");
     const recentEmpty = document.querySelector(".billing-recent-empty");
@@ -2125,6 +2371,10 @@ function loadRecentBillingHistory() {
                 valA = a.total || 0;
                 valB = b.total || 0;
                 break;
+            case "profit":
+                valA = a._profit || 0;
+                valB = b._profit || 0;
+                break;
             default:
                 valA = a.date || "";
                 valB = b.date || "";
@@ -2135,7 +2385,6 @@ function loadRecentBillingHistory() {
         var cmp = String(valA).localeCompare(String(valB));
         return sortAsc ? cmp : -cmp;
     });
-    
     if (filtered.length === 0) {
         if (recentTable) recentTable.style.display = "none";
         if (recentEmpty) recentEmpty.style.display = "flex";
@@ -2146,6 +2395,20 @@ function loadRecentBillingHistory() {
     if (recentTable) recentTable.style.display = "";
     if (recentEmpty) recentEmpty.style.display = "none";
     if (recentCount) recentCount.textContent = filtered.length;
+    
+    // Compute profit for each invoice before rendering
+    try {
+        if (!_productsProfitMap) {
+            await ensureProductsProfitMap();
+        }
+        filtered.forEach(inv => {
+            if (inv._profit === undefined) {
+                inv._profit = computeInvoiceProfit(inv, _productsProfitMap);
+            }
+        });
+    } catch (e) {
+        console.error("Error computing profit for bill history:", e);
+    }
     
     recentBody.innerHTML = "";
     filtered.forEach((inv, index) => {
@@ -2171,6 +2434,7 @@ function loadRecentBillingHistory() {
             <td style="text-align: right;"><span class="bh-cell-editable bh-amount" contenteditable="true" data-field="subtotal" data-inv-id="${inv.id}" title="Click to edit subtotal" style="color: var(--text-secondary);">${(inv.subtotal || 0).toFixed(2)}</span></td>
             <td style="text-align: right; display: ${gstEnabled ? "" : "none"};" class="bh-gst-col"><span class="bh-cell-editable bh-amount" contenteditable="true" data-field="gstTax" data-inv-id="${inv.id}" title="Click to edit GST amount" style="color: var(--text-muted);">${(inv.gstTax || 0).toFixed(2)}</span></td>
             <td style="text-align: right;"><span class="bh-cell-editable bh-amount bh-grand-total" contenteditable="true" data-field="total" data-inv-id="${inv.id}" title="Click to edit grand total">${(inv.total || 0).toFixed(2)}</span></td>
+            <td style="text-align: right;"><span class="bh-amount bh-profit" data-inv-id="${inv.id}" style="font-family: var(--font-mono); font-weight: 600; font-size: 13px; color: var(--accent-emerald);">₹${(inv._profit !== undefined ? inv._profit : 0).toFixed(2)}</span></td>
             <td style="text-align: center;">
                 <div class="bh-actions">
                     <button class="btn btn-primary btn-sm" title="Print Invoice" data-print-id="${inv.id}" style="padding: 4px 8px;">
@@ -2295,7 +2559,7 @@ if (billHistorySearch) {
 
 // Sort click handlers for bill history grid headers
 document.querySelectorAll(".bill-history-grid .bh-sortable").forEach(function(th) {
-    th.addEventListener("click", function() {
+    th.addEventListener("click", async function() {
         var col = th.getAttribute("data-sort");
         if (!col) return;
         
@@ -2318,7 +2582,7 @@ document.querySelectorAll(".bill-history-grid .bh-sortable").forEach(function(th
         var arrow = billingSortState.ascending ? "\u25B2" : "\u25BC";
         if (icon) icon.textContent = arrow;
         
-        loadRecentBillingHistory();
+        await loadRecentBillingHistory();
     });
 });
 
@@ -2343,6 +2607,7 @@ if (viewAllBtn) {
     viewAllBtn.addEventListener("click", () => {
         navigateToScreen("invoices");
     });
+}
 
 // Collapse toggle for recent transactions panel
 const toggleRecentBtn = document.getElementById("btn-toggle-recent");
@@ -2375,13 +2640,11 @@ if (recentHeader && recentBody) {
     recentHeader.style.cursor = "pointer";
 }
 
-}
-
 
 
 // ================= COMPLETE SALE (Save Invoice Without Print/PDF) =================
 async function completeTransaction() {
-    const data = buildInvoiceData();
+    const data = await buildInvoiceData();
     if (data.validItems.length === 0) {
         alert("Cannot complete transaction. Please select at least one product with quantity > 0.");
         return;
@@ -2446,6 +2709,10 @@ document.addEventListener("keydown", (e) => {
         case "F5":
             e.preventDefault();
             openQuickSaleModal();
+            break;
+        case "F6":
+            e.preventDefault();
+            printBlankBill();
             break;
         case "Escape":
             if (!isInput) {
@@ -2596,25 +2863,35 @@ function renderQuickSaleCart() {
             </button>
         `;
         
-        row.querySelector(".qs-cart-qty").addEventListener("change", (e) => {
-            const newQty = parseInt(e.target.value) || 0;
-            const cartItem = quickSaleCart.find(i => i.id === item.id);
-            if (cartItem) {
-                if (newQty <= 0) {
-                    quickSaleCart = quickSaleCart.filter(i => i.id !== item.id);
-                } else {
-                    cartItem.qty = newQty;
+        const qsQtyInput = row.querySelector(".qs-cart-qty");
+        if (qsQtyInput) {
+            qsQtyInput.addEventListener("change", (e) => {
+                const newQty = parseInt(e.target.value) || 0;
+                const cartItem = quickSaleCart.find(i => i.id === item.id);
+                if (cartItem) {
+                    if (newQty <= 0) {
+                        quickSaleCart = quickSaleCart.filter(i => i.id !== item.id);
+                    } else {
+                        cartItem.qty = newQty;
+                    }
+                    renderQuickSaleCart();
+                    updateQuickSaleTotals();
                 }
+            });
+        } else {
+            console.warn("Missing .qs-cart-qty element in quick sale row");
+        }
+        
+        const qsRemoveBtn = row.querySelector(".qs-cart-remove");
+        if (qsRemoveBtn) {
+            qsRemoveBtn.addEventListener("click", () => {
+                quickSaleCart = quickSaleCart.filter(i => i.id !== item.id);
                 renderQuickSaleCart();
                 updateQuickSaleTotals();
-            }
-        });
-        
-        row.querySelector(".qs-cart-remove").addEventListener("click", () => {
-            quickSaleCart = quickSaleCart.filter(i => i.id !== item.id);
-            renderQuickSaleCart();
-            updateQuickSaleTotals();
-        });
+            });
+        } else {
+            console.warn("Missing .qs-cart-remove element in quick sale row");
+        }
         
         container.appendChild(row);
     });
@@ -2656,7 +2933,7 @@ async function completeQuickSale(andPrint) {
     }
     
     // Build invoice data
-    const invoiceId = "INV-" + Math.floor(Math.random() * 90000 + 10000);
+    const invoiceId = await db.getNextInvoiceNumber();
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     const billDate = now.toISOString().split("T")[0];
@@ -2761,7 +3038,7 @@ document.getElementById("qs-search-input").addEventListener("keydown", (e) => {
 
 // ================= INVOICE DATA BUILDER =================
 // Shared helper for both print and PDF invoice generation
-function buildInvoiceData() {
+async function buildInvoiceData() {
     const validItems = AppState.billingItems.filter(item => item.productId && item.qty > 0);
 
     const customerName = DOM.billCustomerName.value.trim() || "Walk-in Customer";
@@ -2776,9 +3053,9 @@ function buildInvoiceData() {
     if (AppState.editingInvoiceId) {
         // Load the original invoice to preserve its ID
         const originalInv = AppState.allInvoices.find(i => i.id === AppState.editingInvoiceId);
-        invoiceId = originalInv ? originalInv.invoiceId : "INV-" + Math.floor(Math.random() * 90000 + 10000);
+        invoiceId = originalInv ? originalInv.invoiceId : await db.getNextInvoiceNumber();
     } else {
-        invoiceId = "INV-" + Math.floor(Math.random() * 90000 + 10000);
+        invoiceId = await db.getNextInvoiceNumber();
     }
 
     let subtotal = 0;
@@ -2828,7 +3105,7 @@ function buildInvoiceData() {
 
 // 1. Native Print Overlay
 async function generateAndPrintInvoice() {
-    const data = buildInvoiceData();
+    const data = await buildInvoiceData();
     if (data.validItems.length === 0) {
         alert("Cannot print. Please select at least one product with quantity > 0.");
         return;
@@ -2916,7 +3193,7 @@ DOM.btnPrintBill.addEventListener("click", generateAndPrintInvoice);
 
 // 2. jsPDF Compilation Export
 async function generatePDFInvoice() {
-    const data = buildInvoiceData();
+    const data = await buildInvoiceData();
     if (data.validItems.length === 0) {
         alert("Cannot generate PDF. Please select at least one product with quantity > 0.");
         return;
@@ -2942,10 +3219,11 @@ async function generatePDFInvoice() {
         doc.setFont("Helvetica", "normal");
         doc.setFontSize(10);
         doc.text("Electrical, Plumbing, Paint & General Hardware", 14, 25);
-        doc.text("Contact: +91 98765 43210 | GSTIN: 27AAAAA1111A1Z1", 14, 29);
+        doc.text("Ph: 7719010079 / 9370649643", 14, 29);
+        doc.text("Hill Top Colony, 8th Mile, Amravati Road, Nagpur-440023", 14, 33);
 
         doc.setLineWidth(0.5);
-        doc.line(14, 32, 196, 32);
+        doc.line(14, 36, 196, 36);
 
         // Metadata details
         doc.setFont("Helvetica", "bold");
@@ -3059,6 +3337,19 @@ async function loadInvoiceHistory() {
     try {
         const invoices = await db.getAllInvoices();
         AppState.allInvoices = invoices.reverse(); // Show latest first
+        // Compute profit for each invoice before rendering
+        try {
+            if (!_productsProfitMap) {
+                await ensureProductsProfitMap();
+            }
+            AppState.allInvoices.forEach(inv => {
+                if (inv._profit === undefined) {
+                    inv._profit = computeInvoiceProfit(inv, _productsProfitMap);
+                }
+            });
+        } catch (e) {
+            console.error("Error computing profit for invoice history:", e);
+        }
         renderInvoiceHistoryRows();
     } catch (err) {
         console.error("Error loading historical invoices:", err);
@@ -3096,7 +3387,7 @@ function renderInvoiceHistoryRows() {
     });
 
     if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted">No transaction invoices recorded.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted">No transaction invoices recorded.</td></tr>`;
         return;
     }
 
@@ -3111,6 +3402,7 @@ function renderInvoiceHistoryRows() {
             <td class="col-mono text-right">₹${inv.subtotal.toFixed(2)}</td>
             <td class="col-mono text-right">₹${inv.gstTax.toFixed(2)}</td>
             <td class="col-mono text-right font-weight-bold" style="color: var(--accent-emerald);">₹${inv.total.toFixed(2)}</td>
+            <td class="col-mono text-right" style="font-weight: 600; font-size: 13px; color: var(--accent-emerald);">₹${(inv._profit !== undefined ? inv._profit : 0).toFixed(2)}</td>
             <td class="action-buttons-cell">
                 <button class="btn btn-outline btn-icon btn-view-invoice" title="View Invoice" data-id="${inv.id}">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -3131,38 +3423,63 @@ function renderInvoiceHistoryRows() {
         `;
 
         // View Invoice Action binding (opens read-only details modal)
-        tr.querySelector(".btn-view-invoice").addEventListener("click", () => {
-            openInvoiceViewModal(inv);
-        });
+        const btnViewInvoice = tr.querySelector(".btn-view-invoice");
+        if (btnViewInvoice) {
+            btnViewInvoice.addEventListener("click", () => {
+                openInvoiceViewModal(inv);
+            });
+        } else {
+            console.warn("Missing .btn-view-invoice element in invoice history row");
+        }
 
         // Reprint Action binding
-        tr.querySelector(".btn-reprint").addEventListener("click", () => {
-            reprintSelectedInvoice(inv);
-        });
+        const btnReprint = tr.querySelector(".btn-reprint");
+        if (btnReprint) {
+            btnReprint.addEventListener("click", () => {
+                reprintSelectedInvoice(inv);
+            });
+        } else {
+            console.warn("Missing .btn-reprint element in invoice history row");
+        }
 
         // PDF Download Action binding
-        tr.querySelector(".btn-pdf-invoice").addEventListener("click", () => {
-            downloadPDFInvoice(inv);
-        });
+        const btnPdfInvoice = tr.querySelector(".btn-pdf-invoice");
+        if (btnPdfInvoice) {
+            btnPdfInvoice.addEventListener("click", () => {
+                downloadPDFInvoice(inv);
+            });
+        } else {
+            console.warn("Missing .btn-pdf-invoice element in invoice history row");
+        }
 
         // Delete Invoice Action binding
-        tr.querySelector(".btn-delete-invoice").addEventListener("click", async () => {
-            if (confirm(`Delete invoice ${inv.invoiceId} for "${inv.customerName}"? This action cannot be undone.`)) {
-                try {
-                    await db.deleteInvoice(inv.id);
-                    loadInvoiceHistory();
-                    loadDashboardStats();
-                } catch (err) {
-                    console.error("Failed to delete invoice:", err);
-                    alert("Error deleting invoice: " + err.message);
+        const btnDeleteInvoice = tr.querySelector(".btn-delete-invoice");
+        if (btnDeleteInvoice) {
+            btnDeleteInvoice.addEventListener("click", async () => {
+                if (confirm(`Delete invoice ${inv.invoiceId} for "${inv.customerName}"? This action cannot be undone.`)) {
+                    try {
+                        await db.deleteInvoice(inv.id);
+                        loadInvoiceHistory();
+                        loadDashboardStats();
+                    } catch (err) {
+                        console.error("Failed to delete invoice:", err);
+                        alert("Error deleting invoice: " + err.message);
+                    }
                 }
-            }
-        });
+            });
+        } else {
+            console.warn("Missing .btn-delete-invoice element in invoice history row");
+        }
 
         // Edit Invoice Action binding
-        tr.querySelector(".btn-edit-invoice").addEventListener("click", () => {
-            loadInvoiceForEditing(inv);
-        });
+        const btnEditInvoice = tr.querySelector(".btn-edit-invoice");
+        if (btnEditInvoice) {
+            btnEditInvoice.addEventListener("click", () => {
+                loadInvoiceForEditing(inv);
+            });
+        } else {
+            console.warn("Missing .btn-edit-invoice element in invoice history row");
+        }
 
         tbody.appendChild(tr);
     });
@@ -3239,10 +3556,11 @@ async function downloadPDFInvoice(inv) {
         doc.setFont("Helvetica", "normal");
         doc.setFontSize(10);
         doc.text("Electrical, Plumbing, Paint & General Hardware", 14, 25);
-        doc.text("Contact: +91 98765 43210 | GSTIN: 27AAAAA1111A1Z1", 14, 29);
+        doc.text("Ph: 7719010079 / 9370649643", 14, 29);
+        doc.text("Hill Top Colony, 8th Mile, Amravati Road, Nagpur-440023", 14, 33);
 
         doc.setLineWidth(0.5);
-        doc.line(14, 32, 196, 32);
+        doc.line(14, 36, 196, 36);
 
         // Metadata details
         doc.setFont("Helvetica", "bold");
@@ -3422,6 +3740,7 @@ DOM.dbFileInput.addEventListener("change", (e) => {
 
             if (confirm("Warning: Restoring this database will delete all current inventory products and transaction records. Do you wish to continue?")) {
                 await db.importDatabase(data);
+                invalidateProfitMap();
                 alert("Database successfully restored from JSON backup!");
                 loadDashboardStats();
                 navigateToScreen("dashboard");
@@ -3498,22 +3817,32 @@ function renderCustomerRows() {
             </td>
         `;
 
-        tr.querySelector(".btn-edit-customer").addEventListener("click", () => {
-            DOM.custName.value = cust.name;
-            DOM.custPhone.value = cust.phone;
-            DOM.custEmail.value = cust.email || "";
-            DOM.custAddress.value = cust.address || "";
-            AppState.editingCustomerId = cust.id;
-            DOM.btnSaveCustomer.textContent = "Update Customer";
-            DOM.btnCancelCustomer.style.display = "inline-flex";
-        });
+        const btnEditCustomer = tr.querySelector(".btn-edit-customer");
+        if (btnEditCustomer) {
+            btnEditCustomer.addEventListener("click", () => {
+                DOM.custName.value = cust.name;
+                DOM.custPhone.value = cust.phone;
+                DOM.custEmail.value = cust.email || "";
+                DOM.custAddress.value = cust.address || "";
+                AppState.editingCustomerId = cust.id;
+                DOM.btnSaveCustomer.textContent = "Update Customer";
+                DOM.btnCancelCustomer.style.display = "inline-flex";
+            });
+        } else {
+            console.warn("Missing .btn-edit-customer element in customer row");
+        }
 
-        tr.querySelector(".btn-delete-customer").addEventListener("click", async () => {
-            if (confirm(`Delete customer "${cust.name}"?`)) {
-                await db.deleteCustomer(cust.id);
-                loadCustomers();
-            }
-        });
+        const btnDeleteCustomer = tr.querySelector(".btn-delete-customer");
+        if (btnDeleteCustomer) {
+            btnDeleteCustomer.addEventListener("click", async () => {
+                if (confirm(`Delete customer "${cust.name}"?`)) {
+                    await db.deleteCustomer(cust.id);
+                    loadCustomers();
+                }
+            });
+        } else {
+            console.warn("Missing .btn-delete-customer element in customer row");
+        }
 
         tbody.appendChild(tr);
     });

@@ -499,6 +499,10 @@ button, input, select, textarea {
     border-color: var(--border-hover);
 }
 
+.metric-card.profit-card {
+    border-left: 4px solid var(--accent-emerald);
+}
+
 .metric-card.alert-card {
     border-left: 4px solid var(--accent-amber);
 }
@@ -528,6 +532,11 @@ button, input, select, textarea {
 }
 
 .metric-icon.inventory {
+    background-color: rgba(16, 185, 129, 0.15);
+    color: var(--accent-emerald);
+}
+
+.metric-icon.profit {
     background-color: rgba(16, 185, 129, 0.15);
     color: var(--accent-emerald);
 }
@@ -2317,6 +2326,11 @@ input:checked + .slider:before {
 }
 
 .dark-mode .card,
+.dark-mode .metric-icon.profit {
+    background-color: rgba(16, 185, 129, 0.15);
+    color: var(--accent-emerald);
+}
+
 .dark-mode .metric-card,
 .dark-mode .category-card,
 .dark-mode .dashboard-panel {
@@ -2324,8 +2338,7 @@ input:checked + .slider:before {
     border-color: var(--dark-border-color);
 }
 
-.dark-mode .metric-card:hover,
-.dark-mode .category-card:hover {
+.dark-mode .metric-card:hover {
     border-color: var(--dark-border-hover);
 }
 

@@ -11,14 +11,17 @@ A full-featured, browser-based **Inventory Management and Billing System** desig
 | Area | Features |
 |------|----------|
 | **Auth** | Login / Registration with SHA-256 password hashing |
-| **Dashboard** | Real-time revenue, product counts, low-stock alerts |
+| **Dashboard** | Real-time revenue, product counts, low-stock alerts, profit with margin |
 | **Inventory** | Excel-style grid, 4 categories, search, CSV import/export |
-| **Billing** | Autocomplete product search, GST toggle, cash/change calc |
+| **Billing** | Autocomplete product search, GST toggle, cash/change calc, Quick Sale (F5) |
+| **Blank Bill** | Print (F6) or download PDF of blank invoice template for offline handwritten billing |
 | **Invoicing** | Print, PDF download, edit, reprint, view modal, delete |
-| **Invoice History** | Search, date range filter, CSV export, loading spinner |
+| **Invoice History** | Search, date range filter, Profit column, CSV export, loading spinner |
+| **Quick Sale** | Streamlined checkout modal with product search, cart, and complete/print |
 | **Customers** | CRUD directory with phone-based billing lookup |
+| **Bill History** | Sortable, editable grid with inline corrections and collapse toggle |
 | **Backup/Restore** | Full JSON export/import, factory reset |
-| **UX** | Keyboard shortcuts, dark mode toggle, dark-styled modals, responsive layout |
+| **UX** | Keyboard shortcuts (F3/F5/F6/Esc), dark mode toggle, dark-styled modals, responsive layout |
 
 ---
 
@@ -72,9 +75,10 @@ On first run, the database is automatically seeded with:
 
 The landing page after login shows key business metrics:
 
-- **Sales Revenue (Today)** — total revenue from today's bills
-- **Total Products** — count of all items in the catalog
+- **Sales Revenue (Today)** — total revenue from today's bills, with bill count
+- **Total Products** — count of all items in the catalog, showing active categories
 - **Low Stock Warnings** — items with quantity below 10 units
+- **Total Profit** — today's estimated profit (selling - purchase price) with average margin %
 - **Category Quick Links** — click to jump directly to any inventory category
 - **Low Stock Alarm Center** — detailed table of all low/out-of-stock items
 
@@ -107,17 +111,21 @@ The sales counter for generating customer invoices:
 - **Category Filter** — narrow product autocomplete by category
 - **Product Autocomplete** — type to search; shows name, SKU, stock level, category
 - **Product Search Modal** — press **F3** or click the search icon in any row for a full-searchable product table
+- **Quick Sale Modal** — press **F5** or click "Quick Sale" for a streamlined checkout with product search, cart, and complete/print
+- **Blank Bill (Print)** — press **F6** or click "Blank Bill" to open a popup with a blank invoice template (8 empty rows, store header, terms) for manual offline handwriting
+- **Blank Bill (PDF)** — click "Blank PDF" to download a professional PDF with the same blank template, ready to print and fill by hand
 - **GST Toggle** — enable/disable GST; shows/hides CGST/SGST columns
 - **Cash Received** — enter amount to auto-calculate change/balance
-- **Quick Row Addition** — press **F2** to add a new billing row
+- **Complete Sale** — saves transaction without printing
+- **Bill History Panel** — below the billing form, shows all past transactions in a sortable, editable grid; click column headers to sort, click any cell to edit, collapse/expand with the chevron button
 
 **Keyboard Shortcuts (on Billing screen):**
 | Key | Action |
 |-----|--------|
-| `F2` | Add new billing row |
 | `F3` | Open product search modal |
-| `F4` | Print invoice |
-| `Escape` | Reset/clear current invoice |
+| `F5` | Open Quick Sale modal |
+| `F6` | Print blank bill for offline handwritten billing |
+| `Esc` | Close any open modal |
 
 ### 4. Print & PDF
 
@@ -131,16 +139,24 @@ Both options:
 - Deduct sold quantities from inventory stock
 - Reset the billing counter for the next customer
 
+#### Offline / Blank Billing
+
+For handwritten billing when the system isn't available, two tools are provided:
+
+- **Blank Bill (Print)** — press **F6** or click "Blank Bill" to open a printer-friendly popup with a blank invoice template (store header, empty customer fields, 8 empty line-item rows, terms, and signature area). The popup automatically triggers the print dialog.
+- **Blank PDF** — click "Blank PDF" to download a professional PDF version of the same blank template, suitable for printing and filling by hand at a later time.
+
 ### 5. Invoice History
 
 Full transaction log with powerful features:
 
+- **Profit Column** — shows estimated profit per invoice (selling price - purchase price for each item), computed from product cost data
 - **View** — click the eye icon to open a read-only modal with full invoice details, line items, and totals
 - **Print from Modal** — reprint any invoice directly from the view modal
 - **PDF from Modal** — download a PDF of any historical invoice
-- **Edit** — click the pencil icon to load an invoice into the billing counter for corrections (restores old stock, applies new changes on save)
+- **Edit** — click the pencil icon to load an invoice into the billing counter for corrections
 - **Reprint** — quick print any past invoice
-- **Delete** — remove an invoice (stocks are not automatically restored)
+- **Delete** — remove an invoice with confirmation
 - **Search** — filter by customer name, phone, or invoice ID
 - **Date Range Filter** — filter invoices between specific From/To dates with a Clear button
 - **Export CSV** — download all filtered invoices as a CSV file
@@ -181,7 +197,7 @@ Database maintenance tools:
 |------------|---------|
 | **HTML5** | Structure & modals |
 | **CSS3** | Styling with CSS variables, animations, responsive grid |
-| **Vanilla JavaScript** | All application logic (no frameworks) |
+| **Vanilla JavaScript** | All application logic, ~3,800 lines (no frameworks) |
 | **IndexedDB** | Client-side database (offline-first) |
 | **Web Crypto API** | SHA-256 password hashing |
 | **jsPDF + AutoTable** | PDF invoice generation |
@@ -193,13 +209,13 @@ Database maintenance tools:
 
 ```
 MAHI_TRADERS/
-├── index.html          # Main HTML with all screens, modals, print template
-├── style.css           # Complete design system + all component styles
-├── app.js              # All application logic (~5400 lines)
-├── Run-MAHI-TRADERS.bat # Windows quick-launch script
-├── USER_GUIDE.txt      # Detailed user operation manual
+├── index.html          # Main HTML (~1,000 lines) — screens, modals, print template
+├── style.css           # Complete design system (~2,600 lines) — all component styles
+├── app.js              # All application logic (~3,800 lines) — single-file architecture
+├── Run-MAHI-TRADERS.bat # Windows quick-launch script (Edge app mode)
+├── USER_GUIDE.txt      # Detailed user operation manual (~250 lines)
+├── README.md           # This file
 ├── .gitignore
-└── README.md
 ```
 
 ---
